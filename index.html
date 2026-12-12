@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>書き起こしツール</title>
+<style>
+  :root { --fg:#111; --sub:#666; --line:#cfcfcf; --hi:#f0f0f0; }
+  * { box-sizing:border-box; }
+  [hidden] { display:none !important; }
+  body { margin:0; font:16px/1.6 "Hiragino Sans","Yu Gothic UI","Meiryo",sans-serif; color:var(--fg); background:#fafafa; }
+  header { background:#111; color:#fff; padding:10px 20px; font-size:18px; font-weight:700; position:sticky; top:0; z-index:10; }
+  header .flow { font-size:20px; margin-top:4px; }
+  header .flow b { background:#fff; color:#111; border-radius:6px; padding:1px 10px; margin:0 2px; }
+  header .keys { font-size:13px; font-weight:400; opacity:.85; margin-top:2px; }
+  .wrap { display:grid; grid-template-columns: minmax(380px, 1fr) minmax(560px, 1.3fr); gap:20px; padding:20px; max-width:1500px; margin:0 auto; }
+  @media (max-width: 980px) { .wrap { grid-template-columns:1fr; } }
+  body.big .wrap { grid-template-columns:1fr; max-width:1300px; }
+  body.big #player { max-width:1280px; margin:0 auto; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:10px; padding:16px; margin-bottom:16px; }
+  .step { display:flex; align-items:center; gap:10px; font-size:18px; font-weight:700; margin:0 0 12px; }
+  .num { display:inline-flex; width:28px; height:28px; border-radius:50%; background:#111; color:#fff; align-items:center; justify-content:center; font-size:15px; }
+  button, select, input[type=text], input[type=number] { font:inherit; padding:8px 12px; border:1px solid var(--line); border-radius:8px; background:#fff; color:var(--fg); }
+  button { cursor:pointer; }
+  button:hover { background:var(--hi); }
+  .big { padding:14px 18px; font-size:17px; font-weight:700; }
+  .on { background:#111 !important; color:#fff !important; border-color:#111 !important; }
+  .grid { display:flex; gap:8px; flex-wrap:wrap; }
+  .vbtn { flex:1 1 180px; text-align:left; }
+  .vbtn small { display:block; font-weight:400; font-size:12px; opacity:.75; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:10px; }
+  .grow { flex:1; min-width:180px; }
+  #player { --pad:0.2; width:100%; aspect-ratio:16/9; background:#000; border-radius:8px; overflow:hidden; position:relative; }
+  #player iframe { position:absolute; left:0; width:100%; height:calc(100% * (1 + 2 * var(--pad))); top:calc(-100% * var(--pad)); border:0; }
+  #player video { position:absolute; inset:0; width:100%; height:100%; }
+  #shield { position:absolute; inset:0; z-index:2; cursor:pointer; }
+  #seekbar { position:absolute; left:0; right:0; bottom:0; z-index:3; padding:22px 12px 10px; background:linear-gradient(transparent, rgba(0,0,0,.75)); opacity:0; transition:opacity .15s; color:#fff; font-size:13px; }
+  #player:hover #seekbar { opacity:1; }
+  #track { height:8px; background:rgba(255,255,255,.35); border-radius:4px; cursor:pointer; position:relative; }
+  #fill { height:100%; width:0; background:#fff; border-radius:4px; }
+  #seekbar .tl { margin-top:4px; font-variant-numeric:tabular-nums; }
+  .placeholder { color:#bbb; height:100%; display:flex; align-items:center; justify-content:center; font-size:20px; text-align:center; padding:10px; }
+  #clock { font-size:28px; font-weight:700; font-variant-numeric:tabular-nums; }
+  .msg { color:var(--sub); font-size:14px; min-height:1.5em; margin-top:8px; }
+  .err { color:#b00; font-weight:700; }
+  .hint { color:var(--sub); font-size:13px; }
+  .spk button { flex:1 1 90px; padding:16px 10px; font-size:18px; font-weight:700; }
+  .cap { display:flex; gap:10px; margin-bottom:10px; }
+  .capcell { flex:1; border:1px solid var(--line); border-radius:10px; padding:10px; text-align:center; }
+  .caplabel { font-size:13px; color:var(--sub); }
+  .capval { font-size:26px; font-weight:700; font-variant-numeric:tabular-nums; min-height:38px; }
+  .capcell button { width:100%; } .capcell small { font-weight:400; opacity:.7; }
+  #entry { width:100%; font-size:20px; padding:14px; border:2px solid #111; border-radius:10px; }
+  .roles button { padding:6px 12px; font-size:14px; }
+  table { width:100%; border-collapse:collapse; }
+  th, td { border-bottom:1px solid var(--line); padding:6px 4px; text-align:left; vertical-align:middle; }
+  th { font-size:12px; color:var(--sub); }
+  td input[type=text] { width:100%; min-width:200px; padding:6px 8px; }
+  td.t { white-space:nowrap; } .tv { display:inline-block; min-width:54px; text-align:center; font-variant-numeric:tabular-nums; font-weight:700; }
+  td.t button { padding:3px 6px; font-size:12px; }
+  #rows { max-height:46vh; overflow:auto; }
+  details { margin-top:8px; }
+  summary { cursor:pointer; color:var(--sub); font-size:14px; }
+</style>
+</head>
+<body>
+<header>書き起こしツール
+  <div class="flow">セリフが<b>始まったらF2</b> → <b>終わったらF3</b> → セリフを打って<b>Enter</b></div>
+  <div class="keys">再生・停止 Alt+A ／ 3秒戻る Alt+S ／ 3秒進む Alt+D ／ 話者 Alt+1〜5（霊夢・魔理沙・フラン・ナレ・不明） ／ 役割 Alt+Z フリ・X ボケ・C ツッコミ・V 落ち・B なし</div>
+</header>
+<div class="wrap">
+
+  <div>
+    <div class="card">
+      <div class="step"><span class="num">1</span>動画をえらぶ</div>
+      <div class="grid" id="presets"></div>
+      <div class="row">
+        <input id="ytUrl" type="text" class="grow" placeholder="または、YouTubeのURLをここに貼る">
+        <button id="ytLoad" class="big">開く</button>
+      </div>
+      <div class="msg" id="msg">上のボタンを押すと、動画が開きます。</div>
+    </div>
+
+    <div class="card">
+      <div id="player"><div class="placeholder">ここに動画が出ます</div></div>
+      <div class="row">
+        <button id="btnPlay" class="big">▶ 再生 / ⏸ 停止　(Alt+A)</button>
+      </div>
+      <div class="row">
+        <button id="btn10b" class="big">⏪ 10秒</button>
+        <button id="btnBack" class="big">◀ 3秒　(Alt+S)</button>
+        <button id="btnFwd" class="big">3秒 ▶　(Alt+D)</button>
+        <button id="btn10f" class="big">10秒 ⏩</button>
+        <button id="btnTop">最初へ</button>
+        <button id="btnBig">動画を大きく ⇄ 戻す</button>
+      </div>
+      <div class="row">
+        <span class="hint">ここへ移動</span>
+        <select id="jm"></select><select id="js"></select>
+        <button id="btnJump">移動</button>
+      </div>
+      <div class="row">
+        <span class="hint">いまの秒数</span> <span id="clock">0:00.0</span>
+        <span class="hint" style="margin-left:14px" title="YouTubeの表示を、動画の外の黒い余白に追い出して隠します">YouTube表示を隠す</span>
+        <select id="crop"><option value="0">しない</option><option value="0.12">弱</option><option value="0.2" selected>標準</option><option value="0.3">強</option></select>
+        <span class="hint" style="margin-left:14px">速さ</span>
+        <select id="rate"><option value="0.5">0.5倍</option><option value="0.75">0.75倍</option><option value="1" selected>ふつう</option></select>
+      </div>
+      <details>
+        <summary>動画が開かないとき（別の方法）</summary>
+        <div class="row">
+          <button id="modeFile">動画ファイルを選ぶ</button>
+          <input id="fileIn" type="file" accept="video/*,audio/*" hidden>
+          <button id="modeTimer">手動タイマーにする</button>
+        </div>
+        <div class="hint">手動タイマー: 別の窓で動画を流し、0:00の瞬間に「再生 / 停止」を押してください。ずれやすいので最後の手段です。</div>
+      </details>
+    </div>
+  </div>
+
+  <div>
+    <div class="card">
+      <div class="step"><span class="num">2</span>だれが話したか</div>
+      <div class="row spk" id="spk"></div>
+    </div>
+
+    <div class="card">
+      <div class="step"><span class="num">3</span>セリフを入れる</div>
+      <div class="cap">
+        <div class="capcell"><div class="caplabel">開始</div><div class="capval" id="curT">—</div>
+          <button id="btnStart" class="big">セリフの始まりで押す<br><small>F2</small></button></div>
+        <div class="capcell"><div class="caplabel">終了</div><div class="capval" id="curE">—</div>
+          <button id="btnEnd" class="big">セリフの終わりで押す<br><small>F3</small></button></div>
+      </div>
+      <input id="entry" type="text" placeholder="聞こえたセリフを打って Enter" autocomplete="off">
+      <div class="hint" style="margin-top:6px">流れ: 始まりでF2 → 終わりでF3 → セリフを打ってEnter。時刻を押し忘れたら、打ち始めの時刻が開始になります。聞き取れない所は「（不明）」でOK。</div>
+      <div class="row roles">
+        <span class="hint">役割（付けなくてOK）</span>
+        <span id="roles" class="row" style="margin:0"></span>
+      </div>
+      <div class="row">
+        <span class="hint">（押し忘れた時用）打つのが遅れる分を引く（秒）</span>
+        <input id="offset" type="number" step="0.1" value="1.0" style="width:80px">
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="step"><span class="num">4</span>できたセリフの一覧</div>
+      <div id="rows">
+        <table>
+          <thead><tr><th>開始</th><th>終了</th><th>話者</th><th>役割</th><th>セリフ</th><th></th></tr></thead>
+          <tbody id="tbody"></tbody>
+        </table>
+      </div>
+      <div class="row">
+        <label class="hint">動画の名前 <input id="vname" type="text" style="width:190px"></label>
+      </div>
+      <div class="row">
+        <button id="btnCsv" class="big">💾 CSVを保存</button>
+        <button id="btnCopy" class="big">📋 コピー</button>
+        <button id="btnClear">全部消す</button>
+      </div>
+      <div class="msg" id="msg2"></div>
+      <div class="hint">画面を閉じても、同じブラウザなら続きから再開できます。</div>
+    </div>
+
+    <details>
+      <summary>キーボードの近道</summary>
+      <div class="hint" style="padding-top:6px">開始 F2 ／ 終了 F3 ／ 話者 Alt+1〜5 ／ フリ Alt+Z・ボケ Alt+X・ツッコミ Alt+C・落ち Alt+V・なし Alt+B ／ 再生・停止 Alt+A ／ 3秒戻る Alt+S ／ 3秒進む Alt+D</div>
+    </details>
+  </div>
+</div>
+
+<script>
+(function(){
+  'use strict';
+  var SPEAKERS = ['霊夢','魔理沙','フラン','ナレ','不明'];
+  var ROLES = [['','なし'],['フリ','フリ'],['ボケ','ボケ'],['ツッコミ','ツッコミ'],['落ち','落ち']];
+  var PRESETS = [
+    ['動画1','e_l28_4nmNU'],
+    ['動画2','uJYJJVpI2Jk'],
+    ['動画3','CYWy6zpR0n8']
+  ];
+  var state = { mode:'yt', speaker:0, role:'', rows:[], stamp:null, curT:null, curE:null };
+  var yt = null, ytReady = false, vid = null;
+  var timer = { running:false, base:0, startedAt:0 };
+  var $ = function(id){ return document.getElementById(id); };
+
+  function fmt(t){ var m=Math.floor(t/60), s=t-m*60; return m+':'+(s<10?'0':'')+s.toFixed(1); }
+  function say(el, text, isErr){ el.textContent = text; el.className = 'msg' + (isErr?' err':''); }
+
+  function key(){ return 'trans:' + ($('vname').value || '_'); }
+  function save(){ try { localStorage.setItem(key(), JSON.stringify(state.rows)); } catch(e){} }
+  function load(){ try { var s = localStorage.getItem(key()); if (s) { state.rows = JSON.parse(s); render(); say($('msg2'), '前回の続きを読み込みました（'+state.rows.length+'行）'); } } catch(e){} }
+
+  function now(){
+    if (state.mode==='yt' && yt && ytReady) { try { return yt.getCurrentTime(); } catch(e){ return 0; } }
+    if (state.mode==='file' && vid) return vid.currentTime;
+    if (state.mode==='timer') return timer.running ? timer.base + (performance.now()-timer.startedAt)/1000 : timer.base;
+    return 0;
+  }
+  function toggle(){
+    if (state.mode==='yt' && yt && ytReady) { try { yt.getPlayerState()===1 ? yt.pauseVideo() : yt.playVideo(); } catch(e){} }
+    else if (state.mode==='file' && vid) { vid.paused ? vid.play() : vid.pause(); }
+    else if (state.mode==='timer') {
+      if (timer.running) { timer.base = now(); timer.running = false; }
+      else { timer.startedAt = performance.now(); timer.running = true; }
+    }
+  }
+  function seekTo(t){
+    t = Math.max(0, t);
+    if (state.mode==='yt' && yt && ytReady) { try { yt.seekTo(t, true); } catch(e){} }
+    else if (state.mode==='file' && vid) vid.currentTime = t;
+    else if (state.mode==='timer') { timer.base = t; timer.startedAt = performance.now(); }
+  }
+  function back(sec){ seekTo(now()-sec); }
+  setInterval(function(){
+    var t = now(); $('clock').textContent = fmt(t);
+    var tv = document.getElementById('timerView');
+    if (tv) tv.textContent = fmt(t) + (timer.running ? '' : '（停止中）');
+  }, 100);
+
+  // ---- overlay: click = play/stop, seek bar only on hover ----
+  function attachOverlay(){
+    var pl = $('player');
+    var sh = document.createElement('div'); sh.id = 'shield'; sh.addEventListener('click', toggle); pl.appendChild(sh);
+    var sb = document.createElement('div'); sb.id = 'seekbar';
+    sb.innerHTML = '<div id="track"><div id="fill"></div></div><div class="tl" id="seekTime"></div>';
+    pl.appendChild(sb);
+    sb.addEventListener('click', function(e){ e.stopPropagation(); });
+    $('track').addEventListener('click', function(e){
+      var d = duration(); if (!d) return;
+      var r = this.getBoundingClientRect();
+      seekTo(Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * d);
+    });
+  }
+  function duration(){
+    try {
+      if (state.mode==='yt' && yt && ytReady) return yt.getDuration() || 0;
+      if (state.mode==='file' && vid) return vid.duration || 0;
+    } catch(e){}
+    return 0;
+  }
+  setInterval(function(){
+    var f = $('fill'), st = $('seekTime'); if (!f || !st) return;
+    var d = duration(), t = now();
+    f.style.width = d ? Math.min(100, t/d*100) + '%' : '0';
+    st.textContent = fmt(t) + (d ? ' / ' + fmt(d) : '');
+  }, 200);
+
+  // ---- video sources ----
+  function ytId(u){
+    var m = String(u).match(/(?:v=|youtu\.be\/|embed\/|shorts\/)([A-Za-z0-9_-]{11})/);
+    if (m) return m[1];
+    if (/^[A-Za-z0-9_-]{11}$/.test(String(u).trim())) return String(u).trim();
+    return null;
+  }
+  function openYT(id){
+    state.mode = 'yt'; vid = null;
+    $('vname').value = id; state.rows = []; render(); load();
+    say($('msg'), '動画を読み込み中…');
+    var make = function(){
+      $('player').innerHTML = '<div id="ytHost"></div>';
+      ytReady = false;
+      var opts = { videoId:id, playerVars:{ playsinline:1, rel:0, controls:0, disablekb:1, fs:0, modestbranding:1, iv_load_policy:3, cc_load_policy:0 }, events:{
+        onReady:function(){ ytReady = true; try{ yt.unloadModule('captions'); }catch(e){} try{ yt.unloadModule('cc'); }catch(e){} attachOverlay(); say($('msg'), '開きました。再生して、聞こえたセリフを右に打ってください。'); try{ yt.setPlaybackRate(parseFloat($('rate').value)); }catch(e){} },
+        onStateChange:function(){ try{ yt.setOption('captions','track',{}); }catch(e){} try{ yt.unloadModule('captions'); }catch(e){} try{ yt.unloadModule('cc'); }catch(e){} },
+        onError:function(e){ say($('msg'), 'この方法では開けませんでした（エラー'+(e&&e.data)+'）。下の「動画が開かないとき」を使ってください。', true); }
+      }};
+      yt = new YT.Player('ytHost', opts);
+    };
+    if (window.YT && window.YT.Player) make();
+    else {
+      window.onYouTubeIframeAPIReady = make;
+      var s = document.createElement('script'); s.src = 'https://www.youtube.com/iframe_api';
+      s.onerror = function(){ say($('msg'), 'YouTubeに繋がりませんでした。ネットを確認してください。', true); };
+      document.head.appendChild(s);
+    }
+  }
+  function markPreset(id){
+    Array.prototype.forEach.call(document.querySelectorAll('.vbtn'), function(b){ b.className = 'big vbtn' + (b.getAttribute('data-id')===id ? ' on' : ''); });
+  }
+  PRESETS.forEach(function(p){
+    var b = document.createElement('button'); b.className = 'big vbtn'; b.setAttribute('data-id', p[1]);
+    b.innerHTML = p[0] + '<small>' + p[1] + '</small>';
+    b.addEventListener('click', function(){ markPreset(p[1]); openYT(p[1]); });
+    $('presets').appendChild(b);
+  });
+  $('ytLoad').addEventListener('click', function(){
+    var id = ytId($('ytUrl').value);
+    if (!id) { say($('msg'), 'URLから動画が読み取れませんでした。', true); return; }
+    markPreset(id); openYT(id);
+  });
+
+  $('modeFile').addEventListener('click', function(){ $('fileIn').click(); });
+  $('fileIn').addEventListener('change', function(){
+    var f = this.files && this.files[0]; if (!f) return;
+    state.mode = 'file'; yt = null; ytReady = false;
+    $('player').innerHTML = '<video></video>';
+    vid = $('player').querySelector('video'); vid.src = URL.createObjectURL(f); attachOverlay();
+    vid.playbackRate = parseFloat($('rate').value);
+    $('vname').value = f.name.replace(/\.[^.]+$/,''); state.rows = []; render(); load();
+    say($('msg'), 'ファイルを開きました。');
+  });
+  $('modeTimer').addEventListener('click', function(){
+    state.mode = 'timer'; yt = null; ytReady = false; vid = null;
+    timer.running = false; timer.base = 0;
+    $('player').innerHTML = '<div class="placeholder" id="timerView">0:00.0（停止中）</div>';
+    say($('msg'), '手動タイマーです。動画を別窓で流し、0:00の瞬間に「再生 / 停止」を押してください。');
+  });
+
+  function applyCrop(){ var v = $('crop').value; $('player').style.setProperty('--pad', v); try { localStorage.setItem('trans-pad', v); } catch(e){} }
+  $('crop').addEventListener('change', applyCrop);
+  try { var cv = localStorage.getItem('trans-pad'); if (cv) $('crop').value = cv; } catch(e){}
+  applyCrop();
+  $('rate').addEventListener('change', function(){
+    var r = parseFloat(this.value);
+    try { if (yt && ytReady) yt.setPlaybackRate(r); } catch(e){}
+    if (vid) vid.playbackRate = r;
+  });
+  $('btnPlay').addEventListener('click', toggle);
+  $('btnBack').addEventListener('click', function(){ back(3); });
+  $('btnFwd').addEventListener('click', function(){ back(-3); });
+  $('btn10b').addEventListener('click', function(){ back(10); });
+  $('btn10f').addEventListener('click', function(){ back(-10); });
+  $('btnBig').addEventListener('click', function(){ document.body.classList.toggle('big'); try { localStorage.setItem('trans-big', document.body.classList.contains('big') ? '1':'0'); } catch(e){} });
+  try { if (localStorage.getItem('trans-big')==='1') document.body.classList.add('big'); } catch(e){}
+  $('btnTop').addEventListener('click', function(){ seekTo(0); });
+  (function(){ for (var i=0;i<=180;i++){ var o=document.createElement('option'); o.value=i; o.textContent=i+'分'; $('jm').appendChild(o); }
+    for (var j=0;j<60;j++){ var o2=document.createElement('option'); o2.value=j; o2.textContent=j+'秒'; $('js').appendChild(o2); } })();
+  $('btnJump').addEventListener('click', function(){ seekTo(parseInt($('jm').value,10)*60 + parseInt($('js').value,10)); });
+  $('vname').addEventListener('change', function(){ state.rows = []; render(); load(); });
+
+  // ---- speaker / role ----
+  function drawChips(){
+    $('spk').innerHTML = ''; $('roles').innerHTML = '';
+    SPEAKERS.forEach(function(n,i){
+      var b = document.createElement('button'); b.textContent = n; b.className = state.speaker===i?'on':'';
+      b.addEventListener('click', function(){ state.speaker=i; drawChips(); $('entry').focus(); }); $('spk').appendChild(b);
+    });
+    ROLES.forEach(function(r){
+      var b = document.createElement('button'); b.textContent = r[1]; b.className = state.role===r[0]?'on':'';
+      b.addEventListener('click', function(){ state.role=r[0]; drawChips(); $('entry').focus(); }); $('roles').appendChild(b);
+    });
+  }
+
+  // ---- start / end capture ----
+  function showCur(){
+    $('curT').textContent = state.curT===null ? '—' : fmt(state.curT);
+    $('curE').textContent = state.curE===null ? '—' : fmt(state.curE);
+  }
+  function capStart(){ state.curT = now(); showCur(); }
+  function capEnd(){ state.curE = now(); showCur(); }
+  $('btnStart').addEventListener('click', function(){ capStart(); $('entry').focus(); });
+  $('btnEnd').addEventListener('click', function(){ capEnd(); $('entry').focus(); });
+
+  // ---- entry ----
+  $('entry').addEventListener('input', function(){
+    if (state.stamp===null && this.value.length>0) {
+      var off = parseFloat($('offset').value); if (isNaN(off)) off = 0;
+      state.stamp = Math.max(0, now()-off);
+    }
+    if (this.value.length===0) state.stamp = null;
+  });
+  $('entry').addEventListener('keydown', function(e){
+    if (e.key==='Enter' && !e.isComposing && e.keyCode!==229) {
+      e.preventDefault();
+      var text = this.value.trim(); if (!text) return;
+      var t = state.curT!==null ? state.curT : (state.stamp===null ? Math.max(0, now()) : state.stamp);
+      var en = state.curE;
+      state.rows.push({ t:t, e:en, speaker:SPEAKERS[state.speaker], role:state.role, text:text });
+      state.rows.sort(function(a,b){ return a.t-b.t; });
+      this.value=''; state.stamp=null; state.role=''; state.curT=null; state.curE=null; showCur();
+      drawChips(); render(); save();
+      var rb = $('rows'); rb.scrollTop = rb.scrollHeight;
+    }
+  });
+  document.addEventListener('keydown', function(e){
+    if (e.key==='F2') { e.preventDefault(); capStart(); return; }
+    if (e.key==='F3') { e.preventDefault(); capEnd(); return; }
+    if (!e.altKey) return;
+    var k = e.key.toLowerCase(), handled = true;
+    if (/^[1-5]$/.test(k)) state.speaker = parseInt(k,10)-1;
+    else if (k==='z') state.role='フリ'; else if (k==='x') state.role='ボケ';
+    else if (k==='c') state.role='ツッコミ'; else if (k==='v') state.role='落ち'; else if (k==='b') state.role='';
+    else if (k==='a') toggle(); else if (k==='s') back(3); else if (k==='d') back(-3);
+    else handled = false;
+    if (handled) { e.preventDefault(); drawChips(); }
+  });
+
+  // ---- table ----
+  function timeCell(r, field){
+    var td = document.createElement('td'); td.className = 't';
+    var v = r[field];
+    var box = document.createElement('span'); box.className = 'tv'; box.textContent = (v===null || v===undefined) ? '—' : fmt(v);
+    var mkb = function(label, fn, title){ var b = document.createElement('button'); b.textContent = label; b.title = title||''; b.addEventListener('click', fn); return b; };
+    var change = function(nv){ r[field] = Math.max(0, nv); state.rows.sort(function(x,y){ return x.t-y.t; }); render(); save(); };
+    td.appendChild(mkb('−0.5', function(){ change((r[field]===null||r[field]===undefined ? r.t : r[field]) - 0.5); }));
+    td.appendChild(box);
+    td.appendChild(mkb('+0.5', function(){ change((r[field]===null||r[field]===undefined ? r.t : r[field]) + 0.5); }));
+    td.appendChild(mkb('今', function(){ change(now()); }, '動画の今の位置にする'));
+    return td;
+  }
+  function render(){
+    var tb = $('tbody'); tb.innerHTML = '';
+    state.rows.forEach(function(r, i){
+      var tr = document.createElement('tr');
+      var tdS = document.createElement('td'); var sel = document.createElement('select');
+      SPEAKERS.forEach(function(n){ var o=document.createElement('option'); o.textContent=n; if(n===r.speaker) o.selected=true; sel.appendChild(o); });
+      sel.addEventListener('change', function(){ r.speaker = sel.value; save(); }); tdS.appendChild(sel);
+      var tdR = document.createElement('td'); var sr = document.createElement('select');
+      ROLES.forEach(function(x){ var o=document.createElement('option'); o.value=x[0]; o.textContent=x[1]; if(x[0]===r.role) o.selected=true; sr.appendChild(o); });
+      sr.addEventListener('change', function(){ r.role = sr.value; save(); }); tdR.appendChild(sr);
+      var tdX = document.createElement('td'); var inX = document.createElement('input'); inX.type='text'; inX.value=r.text;
+      inX.addEventListener('change', function(){ r.text = inX.value; save(); }); tdX.appendChild(inX);
+      var tdD = document.createElement('td'); var del = document.createElement('button'); del.textContent='×';
+      del.addEventListener('click', function(){ state.rows.splice(i,1); render(); save(); }); tdD.appendChild(del);
+      [timeCell(r,'t'), timeCell(r,'e'), tdS, tdR, tdX, tdD].forEach(function(td){ tr.appendChild(td); }); tb.appendChild(tr);
+    });
+  }
+
+  // ---- export ----
+  function csvEsc(s){ s = String(s); return /[",\n]/.test(s) ? '"'+s.replace(/"/g,'""')+'"' : s; }
+  function toCsv(){
+    var out = ['video,start_s,end_s,speaker,role,text'], v = $('vname').value || '';
+    state.rows.forEach(function(r){ out.push([csvEsc(v), r.t.toFixed(2), (r.e===null||r.e===undefined ? '' : r.e.toFixed(2)), csvEsc(r.speaker), csvEsc(r.role), csvEsc(r.text)].join(',')); });
+    return out.join('\n');
+  }
+  function toText(){
+    var v = $('vname').value || '';
+    return '動画: ' + v + '\n' + state.rows.map(function(r){
+      var f = function(x){ var m = Math.floor(x/60), sc = x - m*60; return m+':'+(sc<10?'0':'')+sc.toFixed(1); };
+      var rng = (r.e===null||r.e===undefined) ? f(r.t) : f(r.t)+'-'+f(r.e);
+      return rng+' '+r.speaker+' '+r.text + (r.role ? '（'+r.role+'）' : '');
+    }).join('\n');
+  }
+  $('btnCsv').addEventListener('click', function(){
+    if (!state.rows.length) { say($('msg2'), 'まだ1行もありません。', true); return; }
+    var blob = new Blob(['﻿'+toCsv()], {type:'text/csv;charset=utf-8'});
+    var a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+    a.download = (($('vname').value||'transcript').replace(/[^\w\-]/g,'_')) + '_transcript.csv';
+    document.body.appendChild(a); a.click(); a.remove();
+    say($('msg2'), 'CSVを保存しました（'+state.rows.length+'行）。');
+  });
+  $('btnCopy').addEventListener('click', function(){
+    var txt = toText();
+    var done = function(){ say($('msg2'), 'コピーしました。そのままチャットに貼れます。'); };
+    var fail = function(){
+      var ta = document.createElement('textarea'); ta.value = txt; document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); done(); } catch(e){ say($('msg2'), 'コピーできませんでした。CSVを使ってください。', true); }
+      ta.remove();
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(done, fail); else fail();
+  });
+  $('btnClear').addEventListener('click', function(){
+    if (state.rows.length && !confirm('全部消します。先にCSVを保存しましたか？')) return;
+    state.rows = []; render(); save();
+  });
+
+  window.__trans = { state:state, toCsv:toCsv, toText:toText };
+  drawChips(); render();
+})();
+</script>
+</body>
+</html>
