@@ -1,0 +1,498 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+<title>書き起こしツール（スマホ版）</title>
+<style>
+  :root { --fg:#111; --sub:#666; --line:#cfcfcf; --hi:#f0f0f0; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  [hidden] { display:none !important; }
+  html, body { margin:0; height:100%; overflow:hidden; background:#fafafa; color:var(--fg);
+    font:16px/1.35 "Hiragino Sans","Yu Gothic UI","Meiryo",sans-serif; overscroll-behavior:none; }
+  button, select, input[type=text] { font:inherit; color:var(--fg); background:#fff; border:1px solid var(--line);
+    border-radius:8px; padding:6px 10px; touch-action:manipulation; }
+  button { cursor:pointer; }
+  input[type=text] { font-size:16px; } /* 16px未満だとiPhoneで勝手に拡大される */
+  .on { background:#111 !important; color:#fff !important; border-color:#111 !important; }
+
+  #app { position:fixed; left:0; right:0; top:0; height:100%; display:flex; flex-direction:column; }
+
+  /* 上の細いバー */
+  #bar { flex:none; height:40px; display:flex; gap:6px; align-items:center; padding:0 8px; background:#111; color:#fff; }
+  #bar button { background:#222; color:#fff; border-color:#444; padding:4px 10px; height:30px; font-size:14px; }
+  #vlabel { flex:1; min-width:0; font-size:12px; opacity:.8; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+
+  /* 動画 */
+  #stage { flex:none; background:#000; display:flex; justify-content:center; align-items:center; overflow:hidden; position:relative; }
+  #player { background:#000; position:relative; overflow:hidden; --pad:0.2; }
+  #player iframe { position:absolute; left:0; width:100%; height:calc(100% * (1 + 2 * var(--pad))); top:calc(-100% * var(--pad)); border:0; }
+  #player video { position:absolute; inset:0; width:100%; height:100%; }
+  #shield { position:absolute; inset:0; z-index:2; }
+  .ph { color:#aaa; height:100%; display:flex; align-items:center; justify-content:center; text-align:center; padding:8px; font-size:14px; }
+  #toast { position:absolute; left:6px; bottom:4px; z-index:4; max-width:90%; font-size:12px; color:#fff; background:rgba(0,0,0,.65); padding:2px 8px; border-radius:6px; pointer-events:none; }
+  #toast.err { background:#b00; }
+
+  /* 再生まわり */
+  #ctl { flex:none; height:44px; display:flex; gap:6px; align-items:center; padding:0 8px; border-bottom:1px solid var(--line); background:#fff; }
+  #ctl button { height:34px; padding:0 10px; font-weight:700; }
+  #seek { flex:1; min-width:40px; }
+  #clock { font-variant-numeric:tabular-nums; font-size:14px; font-weight:700; min-width:48px; text-align:right; }
+  #rate { padding:4px 4px; height:34px; font-size:14px; }
+
+  /* 話者・役割 */
+  #chips { flex:none; padding:6px 8px 2px; background:#fff; }
+  .chiprow { display:flex; gap:6px; }
+  .chiprow button { flex:1 1 0; min-width:0; padding:0 2px; }
+  #spk button { height:40px; font-size:16px; font-weight:700; }
+  #roles { margin-top:4px; }
+  #roles button { height:30px; font-size:13px; }
+
+  /* 1つのボタン */
+  #cap { flex:none; display:flex; gap:8px; align-items:stretch; padding:6px 8px 2px; background:#fff; }
+  #bMark { flex:1 1 55%; height:56px; font-size:19px; font-weight:700; border:2px solid #111; border-radius:12px; }
+  #bMark.rec { background:#111; color:#fff; }
+  #capinfo { flex:1 1 45%; font-size:13px; line-height:1.3; display:flex; flex-direction:column; justify-content:center; min-width:0; }
+  #capinfo .l1 { font-weight:700; font-variant-numeric:tabular-nums; }
+  #capinfo .l2 { color:var(--sub); font-size:12px; }
+  #bUndo { align-self:flex-start; margin-top:2px; padding:1px 8px; font-size:12px; }
+
+  /* 入力 */
+  #entryrow { flex:none; display:flex; gap:8px; padding:4px 8px 6px; background:#fff; border-bottom:1px solid var(--line); }
+  #entry { flex:1; min-width:0; height:48px; border:2px solid #111; border-radius:10px; }
+  #bOk { height:48px; padding:0 14px; font-weight:700; background:#111; color:#fff; border-color:#111; }
+
+  /* 一覧 */
+  #list { flex:1 1 0; min-height:0; overflow-y:auto; -webkit-overflow-scrolling:touch; padding:4px 8px 8px; }
+  .empty { color:#999; text-align:center; padding:12px; font-size:14px; }
+  .row { border-bottom:1px solid var(--line); padding:6px 2px; }
+  .row .head { display:flex; gap:6px; align-items:baseline; font-size:14px; }
+  .row .tm { font-variant-numeric:tabular-nums; color:var(--sub); white-space:nowrap; font-size:12px; }
+  .row .sp { font-weight:700; white-space:nowrap; }
+  .row .rl { background:#111; color:#fff; border-radius:6px; padding:0 5px; font-size:11px; white-space:nowrap; }
+  .row .tx { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .row.open .tx { white-space:normal; }
+  .ed { margin-top:6px; padding:8px; background:#f4f4f4; border-radius:8px; display:flex; flex-direction:column; gap:6px; }
+  .ed .line { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+  .ed .lab { font-size:12px; color:var(--sub); min-width:52px; }
+  .ed .tv { font-variant-numeric:tabular-nums; font-weight:700; min-width:56px; text-align:center; }
+  .ed button { padding:4px 8px; font-size:13px; }
+  .ed input[type=text] { width:100%; }
+  .ed select { font-size:14px; }
+
+  /* メニュー */
+  #sheet { position:fixed; inset:0; z-index:50; background:rgba(0,0,0,.5); display:flex; align-items:flex-start; justify-content:center; }
+  #sheetbody { background:#fff; width:100%; max-width:560px; max-height:100%; overflow-y:auto; padding:12px; border-radius:0 0 14px 14px; }
+  #sheetbody h3 { margin:10px 0 6px; font-size:15px; }
+  #sheetbody .grid { display:flex; flex-wrap:wrap; gap:8px; }
+  #sheetbody .vbtn { flex:1 1 140px; text-align:left; padding:10px; font-weight:700; }
+  #sheetbody .vbtn small { display:block; font-weight:400; font-size:11px; opacity:.7; }
+  #sheetbody .row2 { display:flex; gap:8px; margin-top:6px; align-items:center; flex-wrap:wrap; }
+  #sheetbody .hint { font-size:12px; color:var(--sub); margin-top:4px; }
+  #ytUrl { flex:1; min-width:0; }
+  .danger { border-color:#b00 !important; color:#b00 !important; }
+  .danger.arm { background:#b00 !important; color:#fff !important; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="bar">
+    <button id="bMenu" class="nf">☰ 動画・設定</button>
+    <span id="vlabel">動画がまだ選ばれていません</span>
+    <button id="bCopy" class="nf">コピー</button>
+    <button id="bCsv" class="nf">CSV</button>
+  </div>
+
+  <div id="stage"><div id="player"><div class="ph">左上の「☰ 動画・設定」から動画をえらぶ</div></div><div id="toast" hidden></div></div>
+
+  <div id="ctl">
+    <button id="bBack" class="nf">◀3</button>
+    <button id="bPlay" class="nf">▶</button>
+    <button id="bFwd" class="nf">3▶</button>
+    <input type="range" id="seek" min="0" max="1000" value="0">
+    <span id="clock">0:00.0</span>
+    <select id="rate"><option value="0.5">0.5倍</option><option value="0.75">0.75倍</option><option value="1" selected>1倍</option></select>
+  </div>
+
+  <div id="chips">
+    <div class="chiprow" id="spk"></div>
+    <div class="chiprow" id="roles"></div>
+  </div>
+
+  <div id="cap">
+    <button id="bMark" class="nf">● セリフのはじまり</button>
+    <div id="capinfo">
+      <div class="l1" id="capL1">—</div>
+      <div class="l2" id="capL2">1回押す=はじまり、もう1回=おわり</div>
+      <button id="bUndo" class="nf" hidden>やり直し</button>
+    </div>
+  </div>
+
+  <div id="entryrow">
+    <input type="text" id="entry" placeholder="聞こえたセリフを打つ" autocomplete="off" enterkeyhint="done">
+    <button id="bOk" class="nf">確定</button>
+  </div>
+
+  <div id="list"></div>
+</div>
+
+<div id="sheet" hidden>
+  <div id="sheetbody">
+    <div class="row2" style="margin:0 0 4px"><b style="flex:1">動画・設定</b><button id="bClose">閉じる</button></div>
+    <h3>① 動画をえらぶ</h3>
+    <div class="grid" id="presets"></div>
+    <div class="row2">
+      <input type="text" id="ytUrl" placeholder="またはYouTubeのURLを貼る">
+      <button id="ytLoad">開く</button>
+    </div>
+    <div class="row2">
+      <button id="bFile">スマホの動画ファイルを選ぶ</button>
+      <input type="file" id="fileIn" accept="video/*" hidden>
+    </div>
+    <h3>② 設定</h3>
+    <div class="row2"><label><input type="checkbox" id="autoStop"> 「おわり」を押したら動画を止める</label></div>
+    <div class="row2"><span class="hint" style="margin:0">YouTubeの表示を隠す</span>
+      <select id="crop"><option value="0">しない</option><option value="0.12">弱</option><option value="0.2" selected>標準</option><option value="0.3">強</option></select></div>
+    <h3>③ データ</h3>
+    <div class="row2"><button id="bCopy2">コピー</button><button id="bCsv2">CSVを保存</button><button id="bClear" class="danger">全部消す</button></div>
+    <div class="hint" id="storeNote">画面を閉じても、同じブラウザなら続きから再開できます。念のため、こまめに「コピー」してください。</div>
+  </div>
+</div>
+
+<script>
+(function(){
+  'use strict';
+  var SPEAKERS = ['霊夢','魔理沙','フラン','ナレ','不明'];
+  var ROLES = [['','なし'],['フリ','フリ'],['ボケ','ボケ'],['ツッコミ','ツッコミ'],['落ち','落ち']];
+  var PRESETS = [
+    ['動画1（ぐにすけ）','e_l28_4nmNU'],
+    ['動画2（ぐにすけ）','uJYJJVpI2Jk'],
+    ['動画3（100菌）','CYWy6zpR0n8']
+  ];
+  var OFFSET = 1.0;   // 時刻を押し忘れたとき、打ち始めから引く秒数（元のツールの初期値と同じ）
+  var state = { mode:'', speaker:0, role:'', rows:[], stamp:null };
+  var pending = [];   // はじまり・おわりを押し終えて、セリフ待ちの組
+  var openT = null;   // はじまりを押して、おわり待ちの時刻
+  var editing = null; // 一覧で開いている行
+  var yt = null, ytReady = false, vid = null, vname = '';
+  var $ = function(id){ return document.getElementById(id); };
+  function el(tag, cls, text){ var e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
+
+  function fmt(t){ var m=Math.floor(t/60), s=t-m*60; return m+':'+(s<10?'0':'')+s.toFixed(1); }
+  var toastTimer = null;
+  function say(text, isErr){
+    var t = $('toast'); t.textContent = text; t.className = isErr ? 'err' : ''; t.hidden = false;
+    clearTimeout(toastTimer); toastTimer = setTimeout(function(){ t.hidden = true; }, isErr ? 7000 : 3500);
+  }
+  function buzz(){ try { if (navigator.vibrate) navigator.vibrate(15); } catch(e){} }
+
+  // ---- 保存（元のツールと同じキー） ----
+  var storeOK = true;
+  try { localStorage.setItem('__t','1'); localStorage.removeItem('__t'); } catch(e){ storeOK = false; }
+  if (!storeOK) $('storeNote').textContent = 'このブラウザでは自動保存できません。こまめに「コピー」してください。';
+  function key(){ return 'trans:' + (vname || '_'); }
+  function save(){ try { localStorage.setItem(key(), JSON.stringify(state.rows)); } catch(e){} }
+  function load(){ try { var s = localStorage.getItem(key()); if (s) { state.rows = JSON.parse(s); render(); say('前回の続きを読み込みました（'+state.rows.length+'行）'); } } catch(e){} }
+
+  // ---- 動画の操作 ----
+  function now(){
+    if (state.mode==='yt' && yt && ytReady) { try { return yt.getCurrentTime(); } catch(e){ return 0; } }
+    if (state.mode==='file' && vid) return vid.currentTime;
+    return 0;
+  }
+  function isPlaying(){
+    try {
+      if (state.mode==='yt' && yt && ytReady) return yt.getPlayerState()===1;
+      if (state.mode==='file' && vid) return !vid.paused;
+    } catch(e){}
+    return false;
+  }
+  function play(){ try { if (state.mode==='yt' && yt && ytReady) yt.playVideo(); else if (state.mode==='file' && vid) vid.play(); } catch(e){} }
+  function pause(){ try { if (state.mode==='yt' && yt && ytReady) yt.pauseVideo(); else if (state.mode==='file' && vid) vid.pause(); } catch(e){} }
+  function toggle(){ isPlaying() ? pause() : play(); }
+  function seekTo(t){
+    t = Math.max(0, t);
+    if (state.mode==='yt' && yt && ytReady) { try { yt.seekTo(t, true); } catch(e){} }
+    else if (state.mode==='file' && vid) vid.currentTime = t;
+  }
+  function duration(){
+    try {
+      if (state.mode==='yt' && yt && ytReady) return yt.getDuration() || 0;
+      if (state.mode==='file' && vid) return vid.duration || 0;
+    } catch(e){}
+    return 0;
+  }
+  var dragging = false;
+  setInterval(function(){
+    var t = now(); $('clock').textContent = fmt(t);
+    $('bPlay').textContent = isPlaying() ? '⏸' : '▶';
+    var d = duration();
+    if (!dragging) $('seek').value = d ? Math.round(Math.min(1, t/d)*1000) : 0;
+    if (openT !== null) $('bMark').textContent = '■ セリフのおわり（'+Math.max(0, t-openT).toFixed(1)+'秒）';
+  }, 150);
+  $('seek').addEventListener('input', function(){ dragging = true; var d = duration(); if (d) seekTo(parseInt(this.value,10)/1000*d); });
+  $('seek').addEventListener('change', function(){ dragging = false; });
+  $('bPlay').addEventListener('click', toggle);
+  $('bBack').addEventListener('click', function(){ seekTo(now()-3); });
+  $('bFwd').addEventListener('click', function(){ seekTo(now()+3); });
+  $('rate').addEventListener('change', function(){
+    var r = parseFloat(this.value);
+    try { if (yt && ytReady) yt.setPlaybackRate(r); } catch(e){}
+    if (vid) vid.playbackRate = r;
+  });
+  function applyCrop(){ var v = $('crop').value; $('player').style.setProperty('--pad', v); try { localStorage.setItem('trans-pad', v); } catch(e){} }
+  $('crop').addEventListener('change', applyCrop);
+  try { var cv = localStorage.getItem('trans-pad'); if (cv) $('crop').value = cv; } catch(e){}
+  applyCrop();
+  try { if (localStorage.getItem('trans-autostop')==='1') $('autoStop').checked = true; } catch(e){}
+  $('autoStop').addEventListener('change', function(){ try { localStorage.setItem('trans-autostop', this.checked ? '1':'0'); } catch(e){} });
+
+  function attachShield(){
+    var sh = el('div'); sh.id = 'shield'; sh.className = 'nf'; sh.addEventListener('click', toggle); $('player').appendChild(sh);
+  }
+  function setVideoName(n){ vname = n; $('vlabel').textContent = n; }
+  function resetWork(){ pending = []; openT = null; editing = null; state.stamp = null; refreshCap(); }
+
+  // ---- 動画を開く ----
+  function ytId(u){
+    var m = String(u).match(/(?:v=|youtu\.be\/|embed\/|shorts\/)([A-Za-z0-9_-]{11})/);
+    if (m) return m[1];
+    if (/^[A-Za-z0-9_-]{11}$/.test(String(u).trim())) return String(u).trim();
+    return null;
+  }
+  function openYT(id){
+    state.mode = 'yt'; vid = null; setVideoName(id); state.rows = []; resetWork(); render(); load();
+    say('動画を読み込み中…');
+    var make = function(){
+      $('player').innerHTML = '<div id="ytHost"></div>';
+      ytReady = false;
+      yt = new YT.Player('ytHost', { videoId:id, playerVars:{ playsinline:1, rel:0, controls:0, disablekb:1, fs:0, modestbranding:1, iv_load_policy:3, cc_load_policy:0 }, events:{
+        onReady:function(){ ytReady = true; try{ yt.unloadModule('captions'); }catch(e){} try{ yt.unloadModule('cc'); }catch(e){} attachShield(); say('開きました。再生して、聞こえたセリフを書いてください。'); try{ yt.setPlaybackRate(parseFloat($('rate').value)); }catch(e){} },
+        onStateChange:function(){ try{ yt.setOption('captions','track',{}); }catch(e){} try{ yt.unloadModule('captions'); }catch(e){} try{ yt.unloadModule('cc'); }catch(e){} },
+        onError:function(e){ say('この動画は開けませんでした（エラー'+(e&&e.data)+'）。', true); }
+      }});
+    };
+    if (window.YT && window.YT.Player) make();
+    else {
+      window.onYouTubeIframeAPIReady = make;
+      var s = document.createElement('script'); s.src = 'https://www.youtube.com/iframe_api';
+      s.onerror = function(){ say('YouTubeに繋がりませんでした。ネットを確認してください。', true); };
+      document.head.appendChild(s);
+    }
+  }
+  function markPreset(id){
+    Array.prototype.forEach.call(document.querySelectorAll('.vbtn'), function(b){ b.classList.toggle('on', b.getAttribute('data-id')===id); });
+  }
+  PRESETS.forEach(function(p){
+    var b = el('button', 'vbtn'); b.setAttribute('data-id', p[1]);
+    b.appendChild(document.createTextNode(p[0])); b.appendChild(el('small', '', p[1]));
+    b.addEventListener('click', function(){ markPreset(p[1]); closeSheet(); openYT(p[1]); });
+    $('presets').appendChild(b);
+  });
+  $('ytLoad').addEventListener('click', function(){
+    var id = ytId($('ytUrl').value);
+    if (!id) { say('URLから動画が読み取れませんでした。', true); return; }
+    markPreset(id); closeSheet(); openYT(id);
+  });
+  $('bFile').addEventListener('click', function(){ $('fileIn').click(); });
+  $('fileIn').addEventListener('change', function(){
+    var f = this.files && this.files[0]; if (!f) return;
+    state.mode = 'file'; yt = null; ytReady = false;
+    $('player').innerHTML = '<video playsinline></video>';
+    vid = $('player').querySelector('video'); vid.src = URL.createObjectURL(f); attachShield();
+    vid.playbackRate = parseFloat($('rate').value);
+    setVideoName(f.name.replace(/\.[^.]+$/,'')); state.rows = []; resetWork(); render(); load();
+    closeSheet(); say('ファイルを開きました。');
+  });
+
+  // ---- メニュー ----
+  function openSheet(){ $('sheet').hidden = false; }
+  function closeSheet(){ $('sheet').hidden = true; }
+  $('bMenu').addEventListener('click', openSheet);
+  $('bClose').addEventListener('click', closeSheet);
+  $('sheet').addEventListener('click', function(e){ if (e.target === this) closeSheet(); });
+
+  // ---- 話者・役割 ----
+  function drawChips(){
+    $('spk').innerHTML = ''; $('roles').innerHTML = '';
+    SPEAKERS.forEach(function(n,i){
+      var b = el('button', 'nf' + (state.speaker===i ? ' on' : ''), n);
+      b.addEventListener('click', function(){ state.speaker = i; drawChips(); }); $('spk').appendChild(b);
+    });
+    ROLES.forEach(function(r){
+      var b = el('button', 'nf' + (state.role===r[0] ? ' on' : ''), r[1]);
+      b.addEventListener('click', function(){ state.role = r[0]; drawChips(); }); $('roles').appendChild(b);
+    });
+  }
+
+  // ---- 1つのボタン：はじまり ⇄ おわり ----
+  function refreshCap(){
+    var b = $('bMark'), l1 = $('capL1'), l2 = $('capL2'), u = $('bUndo');
+    if (openT !== null) {
+      b.classList.add('rec'); b.textContent = '■ セリフのおわり'; l1.textContent = 'はじまり ' + fmt(openT);
+      l2.textContent = pending.length ? '入力待ち ' + pending.length + '件' : 'セリフが終わったらもう1回';
+    } else {
+      b.classList.remove('rec'); b.textContent = '● セリフのはじまり';
+      if (pending.length) { l1.textContent = fmt(pending[0].t) + '–' + fmt(pending[0].e); l2.textContent = '入力待ち ' + pending.length + '件（古い順に入れます）'; }
+      else { l1.textContent = '—'; l2.textContent = '1回押す=はじまり、もう1回=おわり'; }
+    }
+    u.hidden = (openT === null && !pending.length);
+    $('entry').placeholder = pending.length ? 'この ' + fmt(pending[0].t) + ' のセリフを打つ' : '聞こえたセリフを打つ';
+  }
+  $('bMark').addEventListener('click', function(){
+    buzz();
+    if (openT === null) { openT = now(); }
+    else {
+      var e = now(), t = openT; openT = null;
+      if (e < t) e = t;
+      pending.push({ t:t, e:e });
+      if ($('autoStop').checked) pause();
+    }
+    refreshCap();
+  });
+  $('bUndo').addEventListener('click', function(){
+    if (openT !== null) openT = null; else pending.pop();
+    refreshCap();
+  });
+
+  // ---- セリフを確定 ----
+  function confirmEntry(){
+    var text = $('entry').value.trim(); if (!text) return;
+    var t, e = null;
+    if (pending.length) { var p = pending.shift(); t = p.t; e = p.e; }
+    else if (openT !== null) { t = openT; openT = null; }
+    else { t = (state.stamp === null) ? Math.max(0, now() - OFFSET) : state.stamp; }
+    state.rows.push({ t:t, e:e, speaker:SPEAKERS[state.speaker], role:state.role, text:text });
+    state.rows.sort(function(a,b){ return a.t-b.t; });
+    $('entry').value = ''; state.stamp = null; state.role = '';
+    drawChips(); refreshCap(); render(); save();
+    var L = $('list'); L.scrollTop = L.scrollHeight;
+  }
+  $('bOk').addEventListener('click', confirmEntry);
+  $('entry').addEventListener('input', function(){
+    if (state.stamp === null && this.value.length > 0) state.stamp = Math.max(0, now() - OFFSET);
+    if (this.value.length === 0) state.stamp = null;
+  });
+  $('entry').addEventListener('keydown', function(e){
+    if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); confirmEntry(); }
+  });
+  // ボタンを押しても、文字入力のキーボードが閉じないようにする
+  document.addEventListener('mousedown', function(e){ if (e.target.closest && e.target.closest('.nf')) e.preventDefault(); });
+
+  // ---- 一覧 ----
+  function twoTap(btn, armLabel, action){
+    var armed = false, base = btn.textContent, tm = null;
+    btn.addEventListener('click', function(){
+      if (!armed) { armed = true; btn.textContent = armLabel; btn.classList.add('arm'); tm = setTimeout(function(){ armed = false; btn.textContent = base; btn.classList.remove('arm'); }, 4000); }
+      else { clearTimeout(tm); armed = false; btn.textContent = base; btn.classList.remove('arm'); action(); }
+    });
+  }
+  function timeEditor(r, field, label){
+    var line = el('div', 'line'); line.appendChild(el('span', 'lab', label));
+    var v = r[field];
+    line.appendChild(el('span', 'tv', (v===null || v===undefined) ? '—' : fmt(v)));
+    var change = function(nv){ r[field] = Math.max(0, nv); state.rows.sort(function(x,y){ return x.t-y.t; }); render(); save(); };
+    var base = function(){ return (r[field]===null || r[field]===undefined) ? r.t : r[field]; };
+    var mk = function(txt, fn){ var b = el('button', '', txt); b.addEventListener('click', fn); line.appendChild(b); };
+    mk('−0.5', function(){ change(base() - 0.5); });
+    mk('+0.5', function(){ change(base() + 0.5); });
+    mk('今', function(){ change(now()); });
+    if (field === 'e') mk('なし', function(){ r.e = null; render(); save(); });
+    return line;
+  }
+  function render(){
+    var L = $('list'); L.innerHTML = '';
+    if (!state.rows.length) { L.appendChild(el('div', 'empty', 'まだセリフがありません')); return; }
+    state.rows.forEach(function(r){
+      var d = el('div', 'row' + (r === editing ? ' open' : ''));
+      var head = el('div', 'head');
+      head.appendChild(el('span', 'tm', fmt(r.t) + ((r.e===null || r.e===undefined) ? '' : '–' + fmt(r.e))));
+      head.appendChild(el('span', 'sp', r.speaker));
+      if (r.role) head.appendChild(el('span', 'rl', r.role));
+      head.appendChild(el('span', 'tx', r.text));
+      head.addEventListener('click', function(){ editing = (editing === r) ? null : r; render(); });
+      d.appendChild(head);
+      if (r === editing) {
+        var ed = el('div', 'ed');
+        ed.appendChild(timeEditor(r, 't', 'はじまり'));
+        ed.appendChild(timeEditor(r, 'e', 'おわり'));
+        var l3 = el('div', 'line');
+        var sel = el('select'); SPEAKERS.forEach(function(n){ var o = el('option', '', n); if (n === r.speaker) o.selected = true; sel.appendChild(o); });
+        sel.addEventListener('change', function(){ r.speaker = sel.value; save(); });
+        var sr = el('select'); ROLES.forEach(function(x){ var o = el('option', '', x[1]); o.value = x[0]; if (x[0] === r.role) o.selected = true; sr.appendChild(o); });
+        sr.addEventListener('change', function(){ r.role = sr.value; save(); });
+        l3.appendChild(sel); l3.appendChild(sr); ed.appendChild(l3);
+        var inX = el('input'); inX.type = 'text'; inX.value = r.text;
+        inX.addEventListener('change', function(){ r.text = inX.value; save(); render(); }); ed.appendChild(inX);
+        var l4 = el('div', 'line');
+        var bj = el('button', '', '▶ ここから再生'); bj.addEventListener('click', function(){ seekTo(r.t - 1); play(); }); l4.appendChild(bj);
+        var bd = el('button', 'danger', '× 消す'); twoTap(bd, 'もう一度で消す', function(){ var i = state.rows.indexOf(r); if (i >= 0) state.rows.splice(i, 1); editing = null; render(); save(); }); l4.appendChild(bd);
+        ed.appendChild(l4);
+        d.appendChild(ed);
+      }
+      L.appendChild(d);
+    });
+  }
+
+  // ---- 書き出し（元のツールと同じ形式） ----
+  function csvEsc(s){ s = String(s); return /[",\n]/.test(s) ? '"'+s.replace(/"/g,'""')+'"' : s; }
+  function toCsv(){
+    var out = ['video,start_s,end_s,speaker,role,text'], v = vname || '';
+    state.rows.forEach(function(r){ out.push([csvEsc(v), r.t.toFixed(2), (r.e===null||r.e===undefined ? '' : r.e.toFixed(2)), csvEsc(r.speaker), csvEsc(r.role), csvEsc(r.text)].join(',')); });
+    return out.join('\n');
+  }
+  function toText(){
+    var v = vname || '';
+    return '動画: ' + v + '\n' + state.rows.map(function(r){
+      var f = function(x){ var m = Math.floor(x/60), sc = x - m*60; return m+':'+(sc<10?'0':'')+sc.toFixed(1); };
+      var rng = (r.e===null||r.e===undefined) ? f(r.t) : f(r.t)+'-'+f(r.e);
+      return rng+' '+r.speaker+' '+r.text + (r.role ? '（'+r.role+'）' : '');
+    }).join('\n');
+  }
+  function doCsv(){
+    if (!state.rows.length) { say('まだ1行もありません。', true); return; }
+    var blob = new Blob(['﻿'+toCsv()], {type:'text/csv;charset=utf-8'});
+    var a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+    a.download = ((vname||'transcript').replace(/[^\w\-]/g,'_')) + '_transcript.csv';
+    document.body.appendChild(a); a.click(); a.remove();
+    say('CSVを保存しました（'+state.rows.length+'行）。');
+  }
+  function doCopy(){
+    if (!state.rows.length) { say('まだ1行もありません。', true); return; }
+    var txt = toText();
+    var done = function(){ say('コピーしました。そのままチャットに貼れます。'); };
+    var fail = function(){
+      var ta = document.createElement('textarea'); ta.value = txt; document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); done(); } catch(e){ say('コピーできませんでした。CSVを使ってください。', true); }
+      ta.remove();
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(done, fail); else fail();
+  }
+  $('bCsv').addEventListener('click', doCsv); $('bCsv2').addEventListener('click', doCsv);
+  $('bCopy').addEventListener('click', doCopy); $('bCopy2').addEventListener('click', doCopy);
+  twoTap($('bClear'), 'もう一度押すと全部消えます', function(){ state.rows = []; editing = null; render(); save(); });
+
+  // ---- 画面の大きさ（キーボードが出ても、動画と入力欄を同じ画面に収める） ----
+  function layout(){
+    var vv = window.visualViewport;
+    var h = vv ? vv.height : window.innerHeight, w = vv ? vv.width : window.innerWidth;
+    var app = $('app');
+    app.style.height = h + 'px'; app.style.top = (vv ? vv.offsetTop : 0) + 'px';
+    // 動画以外の部分の高さを測り、残りに動画が収まるようにする（小さい端末＋キーボードでも入力欄が隠れない）
+    var other = 0;
+    ['bar','ctl','chips','cap','entryrow'].forEach(function(id){ other += $(id).offsetHeight; });
+    var vhgt = Math.max(72, Math.min(h * 0.3, w * 9 / 16, h - other - 4));
+    $('stage').style.height = vhgt + 'px';
+    $('player').style.height = vhgt + 'px'; $('player').style.width = (vhgt * 16 / 9) + 'px';
+    if (window.scrollY) window.scrollTo(0, 0);
+  }
+  if (window.visualViewport) { window.visualViewport.addEventListener('resize', layout); window.visualViewport.addEventListener('scroll', layout); }
+  window.addEventListener('resize', layout); window.addEventListener('orientationchange', layout);
+  document.addEventListener('focusin', function(){ setTimeout(layout, 50); setTimeout(layout, 300); });
+
+  window.__trans = { state:state, toCsv:toCsv, toText:toText, setName:function(n){ vname = n; } };
+  drawChips(); render(); refreshCap(); layout();
+})();
+</script>
+</body>
+</html>
